@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/pickIQ/oredis/internal/response"
@@ -48,6 +49,19 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (h *Handler) GetAll(w http.ResponseWriter, r *http.Request) {
+	includeExpired := false
+	if v := r.URL.Query().Get("include_expired"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			response.Error(w, http.StatusBadRequest, "invalid include_expired value")
+			return
+		}
+		includeExpired = b
+	}
+	response.JSON(w, http.StatusOK, h.store.GetAll(includeExpired))
+}
+
 func (h *Handler) Set(w http.ResponseWriter, r *http.Request) {
 	var req setRequest
 	key := r.PathValue("key")
@@ -81,6 +95,7 @@ func NewRouter(s store.Store) http.Handler {
 	h := NewHandler(s)
 	mux := http.NewServeMux()
 
+	mux.HandleFunc("GET /keys", h.GetAll)
 	mux.HandleFunc("GET /keys/{key}", h.Get)
 	mux.HandleFunc("PUT /keys/{key}", h.Set)
 	mux.HandleFunc("DELETE /keys/{key}", h.Delete)

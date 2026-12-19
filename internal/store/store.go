@@ -10,6 +10,7 @@ type Store interface {
 	Set(key, value string, ttl time.Duration) error
 	Get(key string) (value string, found bool)
 	Delete(key string) (result bool)
+	GetAll(includeExpired bool) map[string]string
 }
 
 type entry struct {
@@ -52,6 +53,20 @@ func (s *InMemoryStore) Get(key string) (value string, found bool) {
 		return "", false
 	}
 	return e.value, true
+}
+
+func (s *InMemoryStore) GetAll(includeExpired bool) map[string]string {
+	s.mx.RLock()
+	defer s.mx.RUnlock()
+
+	result := make(map[string]string, len(s.m))
+	for k, e := range s.m {
+		if !includeExpired && isExpired(e) {
+			continue
+		}
+		result[k] = e.value
+	}
+	return result
 }
 
 func (s *InMemoryStore) Delete(key string) (result bool) {
