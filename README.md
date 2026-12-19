@@ -77,6 +77,7 @@ curl -X DELETE localhost:8080/keys/greeting
 
 | Method   | Path           | Request body                              | Success          | Errors |
 | -------- | -------------- | ----------------------------------------- | ---------------- | ------ |
+| `GET`    | `/keys`        | — (query: `include_expired=true`)         | `200` + all keys | `400`  |
 | `GET`    | `/keys/{key}`  | —                                         | `200` + value    | `404`  |
 | `PUT`    | `/keys/{key}`  | `{"value": string, "ttl_seconds": int}`   | `204`            | `400`  |
 | `DELETE` | `/keys/{key}`  | —                                         | `204`            | `404`  |
