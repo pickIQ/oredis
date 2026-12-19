@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"strconv"
 	"sync"
 	"testing"
@@ -204,3 +205,19 @@ func TestInMemoryStore_ConcurrentAccess(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestJanitor(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	s := NewInMemoryStore()
+	go s.RunJanitor(ctx, 10*time.Millisecond)
+
+	s.Set("k", "v", 20*time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
+	_, ok := s.Get("k")
+	if ok {
+		t.Errorf("The key shouldn't exist, but it does.")
+	}
+}
+

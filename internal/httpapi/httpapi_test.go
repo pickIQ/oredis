@@ -207,3 +207,99 @@ func TestHttpHandler_Delete(t *testing.T) {
 		})
 	}
 }
+
+func TestHttpHandler_GetAll(t *testing.T) {
+	tests := []struct {
+		name       string
+		set        map[string]string
+		setExpired map[string]string
+		query      string
+		wantStatus int
+		want       map[string]string
+	}{
+		{
+			name:       "пустой стор",
+			wantStatus: http.StatusOK,
+			want:       map[string]string{},
+		},
+		{
+			name:       "несколько ключей",
+			set:        map[string]string{"foo": "bar", "baz": "qux"},
+			wantStatus: http.StatusOK,
+			want:       map[string]string{"foo": "bar", "baz": "qux"},
+		},
+		{
+			name:       "просроченные скрыты по умолчанию",
+			set:        map[string]string{"foo": "bar"},
+			setExpired: map[string]string{"old": "val"},
+			wantStatus: http.StatusOK,
+			want:       map[string]string{"foo": "bar"},
+		},
+		{
+			name:       "include_expired=true показывает просроченные",
+			set:        map[string]string{"foo": "bar"},
+			setExpired: map[string]string{"old": "val"},
+			query:      "?include_expired=true",
+			wantStatus: http.StatusOK,
+			want:       map[string]string{"foo": "bar", "old": "val"},
+		},
+		{
+			name:       "include_expired=false скрывает просроченные",
+			set:        map[string]string{"foo": "bar"},
+			setExpired: map[string]string{"old": "val"},
+			query:      "?include_expired=false",
+			wantStatus: http.StatusOK,
+			want:       map[string]string{"foo": "bar"},
+		},
+		{
+			name:       "невалидное значение include_expired",
+			query:      "?include_expired=maybe",
+			wantStatus: http.StatusBadRequest,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := store.NewInMemoryStore()
+			router := NewRouter(st)
+
+			for k, v := range tt.set {
+				if err := st.Set(k, v, 0); err != nil {
+					t.Fatalf("Set(%s) unexpected error: %v", k, err)
+				}
+			}
+			for k, v := range tt.setExpired {
+				if err := st.Set(k, v, time.Millisecond); err != nil {
+					t.Fatalf("Set(%s) unexpected error: %v", k, err)
+				}
+			}
+			if len(tt.setExpired) > 0 {
+				time.Sleep(5 * time.Millisecond)
+			}
+
+			req := httptest.NewRequest(http.MethodGet, "/keys"+tt.query, nil)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if tt.wantStatus != http.StatusOK {
+				return
+			}
+
+			var got map[string]string
+			if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+				t.Fatalf("decode body: %v", err)
+			}
+			if len(got) != len(tt.want) {
+				t.Fatalf("body = %v, want %v", got, tt.want)
+			}
+			for k, v := range tt.want {
+				if got[k] != v {
+					t.Errorf("body[%q] = %q, want %q", k, got[k], v)
+				}
+			}
+		})
+	}
+}

@@ -77,6 +77,7 @@ curl -X DELETE localhost:8080/keys/greeting
 
 | Method   | Path           | Request body                              | Success          | Errors |
 | -------- | -------------- | ----------------------------------------- | ---------------- | ------ |
+| `GET`    | `/keys`        | — (query: `include_expired=true`)         | `200` + all keys | `400`  |
 | `GET`    | `/keys/{key}`  | —                                         | `200` + value    | `404`  |
 | `PUT`    | `/keys/{key}`  | `{"value": string, "ttl_seconds": int}`   | `204`            | `400`  |
 | `DELETE` | `/keys/{key}`  | —                                         | `204`            | `404`  |
@@ -164,8 +165,8 @@ and store side effects).
 
 Planned, in rough order:
 
-- [ ] Active TTL eviction — a background goroutine that reclaims expired keys, cancellable via `context`
-- [ ] Graceful shutdown on `SIGINT`/`SIGTERM`, draining in-flight requests
+- [x] Active TTL eviction — a background goroutine that reclaims expired keys, cancellable via `context`
+- [x] Graceful shutdown on `SIGINT`/`SIGTERM`, draining in-flight requests
 - [ ] Benchmarks and `pprof` profiling; sharded map to reduce mutex contention
 - [ ] Snapshot persistence, so data survives a restart
 - [ ] Container image and CI pipeline
