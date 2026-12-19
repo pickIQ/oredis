@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -68,8 +69,32 @@ func (s *InMemoryStore) Delete(key string) (result bool) {
 	return true
 }
 
+func (s *InMemoryStore) RunJanitor(ctx context.Context, interval time.Duration) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.deleteExpired()
+		}
+	}
+}
+
 func NewInMemoryStore() *InMemoryStore {
 	return &InMemoryStore{
 		m: make(map[string]entry),
+	}
+}
+
+func (s *InMemoryStore) deleteExpired() {
+	s.mx.Lock()
+	defer s.mx.Unlock()
+	for k, e := range s.m {
+		if isExpired(e) {
+			delete(s.m, k)
+		}
 	}
 }
