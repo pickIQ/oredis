@@ -165,8 +165,8 @@ and store side effects).
 
 Planned, in rough order:
 
-- [ ] Active TTL eviction — a background goroutine that reclaims expired keys, cancellable via `context`
-- [ ] Graceful shutdown on `SIGINT`/`SIGTERM`, draining in-flight requests
+- [x] Active TTL eviction — a background goroutine that reclaims expired keys, cancellable via `context`
+- [x] Graceful shutdown on `SIGINT`/`SIGTERM`, draining in-flight requests
 - [ ] Benchmarks and `pprof` profiling; sharded map to reduce mutex contention
 - [ ] Snapshot persistence, so data survives a restart
 - [ ] Container image and CI pipeline
