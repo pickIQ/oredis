@@ -29,7 +29,7 @@ func NewHandler(s store.Store) *Handler {
 	}
 }
 
-func healtzHandler(w http.ResponseWriter, r *http.Request) {
+func healthzHandler(w http.ResponseWriter, r *http.Request) {
 	response.JSON(w, http.StatusOK, map[string]string{"status": "alive"})
 }
 
@@ -99,7 +99,7 @@ func NewRouter(s store.Store) http.Handler {
 	mux.HandleFunc("GET /keys/{key}", h.Get)
 	mux.HandleFunc("PUT /keys/{key}", h.Set)
 	mux.HandleFunc("DELETE /keys/{key}", h.Delete)
-	mux.HandleFunc("/healtz", healtzHandler)
+	mux.HandleFunc("/healthz", healthzHandler)
 	mux.HandleFunc("/version", versionHandler)
 	mux.HandleFunc("/panic", panicHandler)
 
