@@ -26,12 +26,14 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	st := store.NewInMemoryStore()
+	st := store.NewInMemoryStore(store.WithMaxMemory(cfg.MaxMemory))
 	go st.RunJanitor(ctx, time.Minute)
 
 	srv := &http.Server{
-		Addr:    fmt.Sprintf(":%d", cfg.Port),
-		Handler: middleware.Logging(middleware.Recovery(httpapi.NewRouter(st))),
+		Addr: fmt.Sprintf(":%d", cfg.Port),
+		Handler: middleware.Logging(middleware.Recovery(
+			middleware.MaxBodySize(cfg.MaxBodySize)(httpapi.NewRouter(st)),
+		)),
 	}
 
 	go func() {
