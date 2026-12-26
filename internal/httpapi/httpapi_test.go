@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pickIQ/oredis/internal/middleware"
 	"github.com/pickIQ/oredis/internal/store"
 )
 
@@ -299,6 +300,136 @@ func TestHttpHandler_GetAll(t *testing.T) {
 				if got[k] != v {
 					t.Errorf("body[%q] = %q, want %q", k, got[k], v)
 				}
+			}
+		})
+	}
+}
+
+type errorBody struct {
+	Error string `json:"error"`
+}
+
+func TestHttpHandler_Put_Limits(t *testing.T) {
+	// Размер записи "<однобуквенный ключ>" → "hello": 1 + 5 + 64 = 70 байт.
+	const hello = 70
+	const helloBody = `{"value":"hello"}`
+
+	tests := []struct {
+		name       string
+		maxMemory  int64 // 0 — без лимита памяти
+		maxBody    int64 // 0 — без middleware.MaxBodySize
+		preset     map[string]string
+		key        string
+		body       string
+		wantStatus int
+		wantError  string // ожидаемый текст ошибки; "" — ответ без тела (204)
+		wantStored bool   // должен ли ключ оказаться в сторе после запроса
+	}{
+		{
+			name:       "запись в пределах лимита",
+			maxMemory:  2 * hello,
+			preset:     map[string]string{"a": "hello"},
+			key:        "b",
+			body:       helloBody,
+			wantStatus: http.StatusNoContent,
+			wantStored: true,
+		},
+		{
+			name:       "лимит памяти исчерпан",
+			maxMemory:  2 * hello,
+			preset:     map[string]string{"a": "hello", "b": "hello"},
+			key:        "c",
+			body:       helloBody,
+			wantStatus: http.StatusInsufficientStorage,
+			wantError:  "memory limit reached",
+		},
+		{
+			name:       "перезапись меньшим значением при полном сторе",
+			maxMemory:  2 * hello,
+			preset:     map[string]string{"a": "hello", "b": "hello"},
+			key:        "a",
+			body:       `{"value":"hi"}`,
+			wantStatus: http.StatusNoContent,
+			wantStored: true,
+		},
+		{
+			name:       "значение больше всего лимита",
+			maxMemory:  hello,
+			key:        "a",
+			body:       `{"value":"hello!"}`,
+			wantStatus: http.StatusRequestEntityTooLarge,
+			wantError:  "value too large",
+		},
+		{
+			name:       "тело больше MaxBodySize",
+			maxBody:    16,
+			key:        "a",
+			body:       `{"value":"` + strings.Repeat("x", 100) + `"}`,
+			wantStatus: http.StatusRequestEntityTooLarge,
+			wantError:  "request body too large",
+		},
+		{
+			name:       "тело ровно MaxBodySize",
+			maxBody:    int64(len(helloBody)),
+			key:        "a",
+			body:       helloBody,
+			wantStatus: http.StatusNoContent,
+			wantStored: true,
+		},
+		{
+			name:       "битый JSON при включённом MaxBodySize — это 400, а не 413",
+			maxBody:    1024,
+			key:        "a",
+			body:       `{"value":`,
+			wantStatus: http.StatusBadRequest,
+			wantError:  "invalid input data",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := store.NewInMemoryStore(store.WithMaxMemory(tt.maxMemory))
+			for k, v := range tt.preset {
+				if err := st.Set(k, v, 0); err != nil {
+					t.Fatalf("preset Set(%q) unexpected error: %v", k, err)
+				}
+			}
+
+			var handler http.Handler = NewRouter(st)
+			if tt.maxBody > 0 {
+				handler = middleware.MaxBodySize(tt.maxBody)(handler)
+			}
+
+			req := httptest.NewRequest(http.MethodPut, "/keys/"+tt.key, strings.NewReader(tt.body))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d (body: %s)", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+
+			if tt.wantError != "" {
+				raw := rec.Body.String()
+				dec := json.NewDecoder(strings.NewReader(raw))
+
+				var got errorBody
+				if err := dec.Decode(&got); err != nil {
+					t.Fatalf("decode error body %q: %v", raw, err)
+				}
+				if got.Error != tt.wantError {
+					t.Errorf("error = %q, want %q", got.Error, tt.wantError)
+				}
+				// Ответ должен содержать ровно один JSON-объект. Если хендлер забыл return
+				// после первого response.Error, второй объект допишется следом.
+				var extra json.RawMessage
+				if err := dec.Decode(&extra); err != io.EOF {
+					t.Errorf("response has extra data after the first JSON object: %q", raw)
+				}
+			}
+
+			_, found := st.Get(tt.key)
+			if found != tt.wantStored {
+				t.Errorf("key %q stored = %v, want %v", tt.key, found, tt.wantStored)
 			}
 		})
 	}

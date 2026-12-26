@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -67,11 +68,23 @@ func (h *Handler) Set(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			response.Error(w, http.StatusRequestEntityTooLarge, "request body too large")
+			return
+		}
 		response.Error(w, http.StatusBadRequest, "invalid input data")
 		return
 	}
 	if err := h.store.Set(key, req.Value, time.Duration(req.TTLSeconds)*time.Second); err != nil {
-		response.Error(w, http.StatusInternalServerError, "something went wrong")
+		switch {
+		case errors.Is(err, store.ErrValueTooLarge):
+			response.Error(w, http.StatusRequestEntityTooLarge, "value too large")
+		case errors.Is(err, store.ErrMemoryLimit):
+			response.Error(w, http.StatusInsufficientStorage, "memory limit reached")
+		default:
+			response.Error(w, http.StatusInternalServerError, "something went wrong")
+		}
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
